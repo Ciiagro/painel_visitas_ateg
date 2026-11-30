@@ -199,7 +199,7 @@ tfoot td{background:#1d2a21;color:#fff;font-weight:700;position:sticky;bottom:0}
     <div class="graficos">
       <div class="graf"><div class="g-topo"><span class="ico g" style="--cor:#2f7d4f" data-i="prancheta"></span><div class="g-tit"><h2 id="tVis">Visitas</h2><p class="formula">Visitas realizadas (sem as excluídas no SisATeG)</p></div><div class="pill" style="--cor:#2f7d4f"><b id="pVis"></b><small>no período</small></div></div><div class="cv"><canvas id="gVis"></canvas></div></div>
       <div class="graf"><div class="g-topo"><span class="ico g" style="--cor:#16472a" data-i="casa"></span><div class="g-tit"><h2>Propriedades assistidas</h2><p class="formula">Propriedades diferentes visitadas em cada dia ou mês</p></div><div class="pill" style="--cor:#16472a"><b id="pPro"></b><small>no período</small></div></div><div class="cv"><canvas id="gPro"></canvas></div></div>
-      <div class="graf"><div class="g-topo"><span class="ico g" style="--cor:#c9730a" data-i="pasta"></span><div class="g-tit"><h2>Propriedades assistidas x Visitas por projeto</h2><p class="formula">Cada projeto do período</p></div></div><div class="cv"><canvas id="gProj"></canvas></div></div>
+      <div class="graf"><div class="g-topo"><span class="ico g" style="--cor:#c9730a" data-i="pasta"></span><div class="g-tit"><h2>Propriedades assistidas x Visitas por projeto</h2><p class="formula">Cada projeto do período</p></div></div><div class="cv"><canvas id="gProj"></canvas></div><p class="formula" style="margin:6px 2px">Clique numa coluna para ver os tipos de visita do projeto.</p><div id="projDet" class="tabwrap" style="display:none"></div></div>
       <div class="graf"><div class="g-topo"><span class="ico g" style="--cor:#7a5ba6" data-i="nota"></span><div class="g-tit"><h2>Tipo de visita</h2><p class="formula">Padrão, coleta de dados, retorno, virtual e zero</p></div></div><div class="cv"><canvas id="gTipo"></canvas></div></div>
       <div class="graf"><div class="g-topo"><span class="ico g" style="--cor:#0b7a80" data-i="cal"></span><div class="g-tit"><h2>Visitas por dia da semana</h2></div></div><div class="cv"><canvas id="gDow"></canvas></div></div>
       <div class="graf"><div class="g-topo"><span class="ico g" style="--cor:#a23b72" data-i="repetir"></span><div class="g-tit"><h2>Quantas vezes cada propriedade foi visitada</h2><p class="formula">Propriedades por número de visitas no período</p></div></div><div class="cv"><canvas id="gFreq"></canvas></div><p class="formula" style="margin:6px 2px">Clique numa barra para ver os técnicos e os tipos de visita dessas propriedades.</p><div id="freqDet" class="tabwrap" style="display:none"></div></div>
@@ -369,6 +369,36 @@ function kpis(c,a,ev){
   const nat=(dados.por_atividade||[]).filter(r=>r.atividade&&r.atividade!=='(sem atividade)').length;
   $('kE').innerHTML=cd(['supervisores','Supervisores'])+cd(['tecnicos','Técnicos'])+bit('Atividades atendidas',fmt(nat),'<small>com visita no período</small>')+cd(['municipios','Municípios atendidos']);
 }
+let PD={nome:'',T:{},L:[],tipo:'visitas'};
+const PD_TIPOS=[['visitas','Todas'],['padrao','Padrão'],['coleta','Coleta de dados'],['retorno','Retorno'],['virtual','Virtual'],['zero','Zero']];
+async function projDet(nome){const el=$('projDet');el.style.display='block';el.innerHTML='<p class="formula">Carregando…</p>';PD.nome=nome;
+  try{const r=await api('/api/proj-detalhe?'+qs()+'&nome='+encodeURIComponent(nome));if(PD.nome!==nome)return;PD={nome,T:r.total,L:r.linhas,tipo:'visitas'};
+    el.innerHTML='<div style="border-top:1px solid var(--linha);margin-top:10px;padding-top:12px">'+
+    '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b style="font-size:15px">Tipos de visita — '+esc(nome)+'</b><span class="formula" id="pdQtd"></span>'+
+    '<button id="pdFechar" type="button" class="btn sec" style="margin-left:auto">Fechar</button></div>'+
+    '<div id="pdChips" style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0"></div>'+
+    '<input id="pdBusca" type="search" placeholder="Buscar técnico…" style="width:100%;max-width:280px;padding:7px 10px;border:1px solid var(--linha);border-radius:8px;font:inherit;font-size:13px;background:var(--suave)">'+
+    '<div id="pdTab" style="max-height:300px;overflow:auto;margin-top:10px"></div><p class="formula" style="margin-top:6px">Clique no nome do técnico para ver as propriedades e as datas.</p><div id="pdProp"></div><p class="formula" style="margin-top:8px">Padrão = visita sem coleta, retorno, virtual ou zero. Uma visita pode ter mais de um tipo (ex.: retorno virtual), então a soma dos tipos pode passar do total.</p></div>';
+    $('pdBusca').oninput=projDesenha;$('pdFechar').onclick=()=>{el.style.display='none';PD.nome=''};projDesenha();
+  }catch(e){el.innerHTML='<p class="formula">Não foi possível carregar.</p>'}}
+function projDesenha(){const k=PD.tipo,q=($('pdBusca').value||'').trim().toLowerCase();
+  $('pdChips').innerHTML=PD_TIPOS.map(([c,n])=>{const on=c===k;return '<button type="button" data-c="'+c+'" style="cursor:pointer;border:1px solid '+(on?'var(--verde)':'var(--linha)')+';background:'+(on?'var(--verde-esc)':'#fff')+';color:'+(on?'#fff':'var(--verde-esc)')+';border-radius:999px;padding:4px 12px;font:inherit;font-size:13px">'+n+': <b>'+fmt(PD.T[c]||0)+'</b></button>'}).join('');
+  $('pdChips').querySelectorAll('button').forEach(b=>b.onclick=()=>{PD.tipo=b.dataset.c;projDesenha()});
+  const L=PD.L.filter(x=>(x[k]||0)>0&&(!q||x.tecnico.toLowerCase().includes(q))).sort((a,b)=>b[k]-a[k]||a.tecnico.localeCompare(b.tecnico));
+  $('pdQtd').textContent='· '+fmt(L.length)+' técnicos';
+  const col=(c,n)=>'<th'+(c===k?' style="color:var(--verde)"':'')+'>'+n+'</th>';
+  $('pdTab').innerHTML='<table><thead><tr><th class="l">Técnico</th><th>Propriedades</th>'+PD_TIPOS.slice(1).map(([c,n])=>col(c,n==='Coleta de dados'?'Coleta':n)).join('')+'<th>Total de visitas</th></tr></thead><tbody>'+
+   L.map(x=>'<tr><td class="l"><a href="#" data-t="'+encodeURIComponent(x.tecnico)+'" style="color:var(--verde);font-weight:600">'+esc(x.tecnico)+'</a></td><td>'+fmt(x.propriedades)+'</td>'+PD_TIPOS.slice(1).map(([c])=>'<td>'+fmt(x[c])+'</td>').join('')+'<td>'+fmt(x.visitas)+'</td></tr>').join('')+'</tbody></table>';
+  $('pdTab').querySelectorAll('a[data-t]').forEach(a=>a.onclick=e=>{e.preventDefault();projTec(decodeURIComponent(a.dataset.t))})}
+async function projTec(quem){const el=$('pdProp'),nome=PD.nome;PD.quem=quem;el.innerHTML='<p class="formula">Carregando…</p>';
+  try{const r=await api('/api/proj-tecnico?'+qs()+'&nome='+encodeURIComponent(nome)+'&quem='+encodeURIComponent(quem));if(PD.nome!==nome||PD.quem!==quem)return;
+    const L=r.propriedades,rep=L.filter(x=>x.visitas.length>1).length,dt=d=>d.split('-').reverse().join('/');
+    el.innerHTML='<div style="border-top:1px solid var(--linha);margin-top:10px;padding-top:12px"><b style="font-size:14px">Propriedades de '+esc(quem)+'</b>'+
+    '<p class="formula">'+fmt(L.length)+' propriedades · '+fmt(rep)+' com mais de uma visita (destacadas no início)</p>'+
+    '<div style="max-height:340px;overflow:auto;margin-top:8px"><table><thead><tr><th class="l">Propriedade (código)</th>'+(r.com_produtor?'<th class="l">Produtor</th>':'')+'<th class="l">Município</th><th>Visitas</th><th class="l">Datas, tipo e código da visita</th></tr></thead><tbody>'+
+    L.map(x=>'<tr'+(x.visitas.length>1?' style="background:#fff3dc"':'')+'><td class="l">'+esc(String(x.id))+'</td>'+(r.com_produtor?'<td class="l">'+esc(x.produtor)+'</td>':'')+'<td class="l">'+esc(x.municipio)+'</td><td>'+fmt(x.visitas.length)+'</td><td class="l">'+x.visitas.map(v=>dt(v.data)+' — '+esc(v.tipo)+' <small>(visita '+esc(String(v.id))+')</small>').join('<br>')+'</td></tr>').join('')+'</tbody></table></div></div>';
+    el.scrollIntoView({behavior:'smooth',block:'nearest'});
+  }catch(e){el.innerHTML='<p class="formula">Não foi possível carregar.</p>'}}
 let FD={faixa:'',L:[],tipo:'visitas'};
 const FD_TIPOS=[['visitas','Todos'],['padrao','Padrão'],['coleta','Coleta de dados'],['retorno','Retorno'],['virtual','Virtual']];
 let TRI={ano:0,T:[],m:'visitas'};
@@ -625,7 +655,8 @@ async function atualiza(){
     $('tVis').textContent=dia?'Visitas por dia':'Visitas por mês';$('pVis').textContent=fmt(c.visitas);$('pPro').textContent=fmt(c.propriedades);
     area('gVis','Visitas',lab,ev.map(r=>r.visitas),'#2f7d4f');area('gPro','Propriedades assistidas',lab,ev.map(r=>r.propriedades),'#16472a');
     const pj=d.por_projeto;
-    graf('gProj',{type:'bar',data:{labels:pj.map(r=>quebra(r.projeto)),datasets:[{label:'Propriedades assistidas',data:pj.map(r=>r.propriedades),backgroundColor:'#16472a',borderRadius:5},{label:'Total visitas',data:pj.map(r=>r.visitas),backgroundColor:'#8fb39a',borderRadius:5}]},plugins:[valTopo],options:{valTopo:true,layout:{padding:{top:22}},maintainAspectRatio:false,plugins:{legend:{labels:{font:{weight:'600'}}}},scales:{y:ey,x:{...ex,ticks:tkX}}}});
+    $('projDet').style.display='none';PD.nome='';
+    graf('gProj',{type:'bar',data:{labels:pj.map(r=>quebra(r.projeto)),datasets:[{label:'Propriedades assistidas',data:pj.map(r=>r.propriedades),backgroundColor:'#16472a',borderRadius:5},{label:'Total visitas',data:pj.map(r=>r.visitas),backgroundColor:'#8fb39a',borderRadius:5}]},plugins:[valTopo],options:{valTopo:true,layout:{padding:{top:22}},maintainAspectRatio:false,onHover:(e,els)=>{e.native.target.style.cursor=els.length?'pointer':'default'},onClick:(e,els)=>{if(els.length)projDet(pj[els[0].index].projeto)},plugins:{legend:{labels:{font:{weight:'600'}}}},scales:{y:ey,x:{...ex,ticks:tkX}}}});
     const tipos=[['Padrão',c.visitas_padrao],['Coleta de dados',c.coleta_dados],['Retorno',c.retorno],['Virtual',c.virtual],['Zero',c.zero]].filter(x=>x[1]>0);
     const totTipo=tipos.reduce((q,x)=>q+x[1],0),pcT=n=>(totTipo?n/totTipo*100:0).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
     graf('gTipo',{type:'doughnut',plugins:[{id:'centroTipo',afterDraw(ch){const m=ch.getDatasetMeta(0).data[0];if(!m)return;const x=m.x,y=m.y,c=ch.ctx;c.save();c.textAlign='center';c.textBaseline='middle';c.fillStyle='#16472a';c.font='700 28px sans-serif';c.fillText(fmt(totTipo),x,y-8);c.font='500 13px sans-serif';c.fillStyle='#5b6b62';c.fillText('visitas',x,y+16);c.restore()}}],data:{labels:tipos.map(x=>x[0]+' — '+fmt(x[1])+' ('+pcT(x[1])+')'),datasets:[{data:tipos.map(x=>x[1]),backgroundColor:['#2f7d4f','#c9730a','#2b59a8','#7a5ba6','#c0392b'],borderWidth:2,borderColor:'#fff'}]},options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right'}}}});

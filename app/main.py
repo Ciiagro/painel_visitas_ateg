@@ -591,6 +591,58 @@ def _primeira_visita_por_tecnico():
     return _PRIM_CACHE["v"]
 
 
+@app.get("/api/proj-detalhe")
+def proj_detalhe(request: Request, nome: str = ""):
+    """Tipos de visita do projeto clicado em 'Propriedades assistidas x Visitas por projeto', no total e por técnico."""
+    f, de, ate = _filtros_da_requisicao(request)
+    if not de or not ate:
+        raise HTTPException(400, "Informe de e ate (AAAA-MM-DD)")
+    if not nome:
+        raise HTTPException(400, "Informe o projeto")
+    w, p = _where(f, de=_data(de, "de"), ate=_data(ate, "ate"))
+    w = f"({w}) AND COALESCE(projeto, '(sem projeto)') = :nome_projeto"
+    p = {**p, "nome_projeto": nome}
+    cont = """COUNT(DISTINCT id_propriedade) AS propriedades, COUNT(DISTINCT id_visita) AS visitas,
+              COUNT(DISTINCT id_visita) FILTER (WHERE NOT COALESCE(coleta_dados, FALSE) AND NOT COALESCE(retorno, FALSE)
+                AND NOT COALESCE("virtual", FALSE) AND NOT COALESCE(visita_zero, FALSE)) AS padrao,
+              COUNT(DISTINCT id_visita) FILTER (WHERE coleta_dados) AS coleta,
+              COUNT(DISTINCT id_visita) FILTER (WHERE retorno) AS retorno,
+              COUNT(DISTINCT id_visita) FILTER (WHERE "virtual") AS virtual,
+              COUNT(DISTINCT id_visita) FILTER (WHERE visita_zero) AS zero"""
+    with engine.connect() as con:
+        total = _linhas(con, f"SELECT {cont} FROM {TABLE} WHERE {w}", p)[0]
+        linhas = _linhas(con, f"""SELECT COALESCE(tecnico, '(sem técnico)') AS tecnico, {cont}
+            FROM {TABLE} WHERE {w} GROUP BY 1 ORDER BY 3 DESC LIMIT 500""", p)
+    return {"total": total, "linhas": linhas}
+
+
+@app.get("/api/proj-tecnico")
+def proj_tecnico(request: Request, nome: str = "", quem: str = ""):
+    """Visitas de um técnico no projeto clicado, uma linha por visita. Nome do produtor só fora da versão pública."""
+    f, de, ate = _filtros_da_requisicao(request)
+    if not de or not ate:
+        raise HTTPException(400, "Informe de e ate (AAAA-MM-DD)")
+    if not nome or not quem:
+        raise HTTPException(400, "Informe o projeto e o técnico")
+    w, p = _where(f, de=_data(de, "de"), ate=_data(ate, "ate"))
+    w = f"({w}) AND COALESCE(projeto, '(sem projeto)') = :nome_projeto AND COALESCE(tecnico, '(sem técnico)') = :nome_tecnico"
+    p = {**p, "nome_projeto": nome, "nome_tecnico": quem}
+    with engine.connect() as con:
+        com_produtor = MAPA_PROPRIEDADES and "produtor" in con.execute(text(f"SELECT * FROM {TABLE} LIMIT 0")).keys()
+        prod = "produtor" if com_produtor else "NULL"
+        rows = con.execute(text(f"""SELECT DISTINCT ON (id_visita) id_visita, id_propriedade, municipio, {prod} AS produtor,
+              dt_visita, coleta_dados, retorno, "virtual", visita_zero
+            FROM {TABLE} WHERE {w} ORDER BY id_visita"""), p).mappings().all()
+    props = {}
+    for r in sorted(rows, key=lambda r: (str(r["dt_visita"]), r["id_visita"])):
+        x = props.setdefault(r["id_propriedade"], {"id": r["id_propriedade"], "municipio": r["municipio"] or "",
+                                                   "produtor": r["produtor"] or "", "visitas": []})
+        tipos = [n for c, n in (("coleta_dados", "Coleta"), ("retorno", "Retorno"), ("virtual", "Virtual"), ("visita_zero", "Zero")) if r[c]]
+        x["visitas"].append({"id": r["id_visita"], "data": str(r["dt_visita"])[:10], "tipo": " + ".join(tipos) or "Padrão"})
+    lista = sorted(props.values(), key=lambda x: (-len(x["visitas"]), x["municipio"], str(x["id"])))
+    return {"com_produtor": bool(com_produtor), "propriedades": lista}
+
+
 @app.get("/api/freq-detalhe")
 def freq_detalhe(request: Request, faixa: str = ""):
     """Propriedades da faixa clicada em 'Quantas vezes cada propriedade foi visitada', por técnico e tipo de visita."""

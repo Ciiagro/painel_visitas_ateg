@@ -1,0 +1,11 @@
+# Arquivos locais que não devem ir para a Vercel
+.env
+.env.*
+COLAR_NO_VERCEL.txt
+backup_supervisores/
+*.bak*
+*.tmp
+__pycache__/
+*.pyc
+.vscode/
+*.code-workspace
