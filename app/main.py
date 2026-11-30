@@ -643,6 +643,35 @@ def proj_tecnico(request: Request, nome: str = "", quem: str = ""):
     return {"com_produtor": bool(com_produtor), "propriedades": lista}
 
 
+@app.get("/api/visitas-repetidas")
+def visitas_repetidas(request: Request):
+    """Propriedades com mais de uma visita no período (mesmos filtros do painel), uma linha por visita."""
+    f, de, ate = _filtros_da_requisicao(request)
+    if not de or not ate:
+        raise HTTPException(400, "Informe de e ate (AAAA-MM-DD)")
+    w, p = _where(f, de=_data(de, "de"), ate=_data(ate, "ate"))
+    with engine.connect() as con:
+        com_produtor = MAPA_PROPRIEDADES and "produtor" in con.execute(text(f"SELECT * FROM {TABLE} LIMIT 0")).keys()
+        prod = "produtor" if com_produtor else "NULL"
+        rows = con.execute(text(f"""WITH rep AS (SELECT id_propriedade FROM {TABLE} WHERE {w}
+              GROUP BY id_propriedade HAVING COUNT(DISTINCT id_visita) > 1)
+            SELECT DISTINCT ON (id_visita) id_visita, id_propriedade, dt_visita, tecnico, municipio, projeto, {prod} AS produtor,
+              coleta_dados, retorno, "virtual", visita_zero, situacao_validade
+            FROM {TABLE} WHERE ({w}) AND id_propriedade IN (SELECT id_propriedade FROM rep) ORDER BY id_visita"""), p).mappings().all()
+    qtd = {}
+    for r in rows:
+        qtd[r["id_propriedade"]] = qtd.get(r["id_propriedade"], 0) + 1
+    validade = {"VALIDA": "Válida", "VALIDADA": "Validada", "INVALIDA": "Inválida"}
+    linhas = []
+    for r in sorted(rows, key=lambda r: (-qtd[r["id_propriedade"]], str(r["id_propriedade"]), str(r["dt_visita"]), r["id_visita"])):
+        tipos = [n for c, n in (("coleta_dados", "Coleta de dados"), ("retorno", "Retorno"), ("virtual", "Virtual"), ("visita_zero", "Zero")) if r[c]]
+        linhas.append({"propriedade": r["id_propriedade"], "visitas": qtd[r["id_propriedade"]], "id_visita": r["id_visita"],
+                       "data": str(r["dt_visita"])[:10], "tipo": " + ".join(tipos) or "Padrão",
+                       "validade": validade.get(r["situacao_validade"], ""), "tecnico": (r["tecnico"] or "").strip(),
+                       "municipio": r["municipio"] or "", "projeto": r["projeto"] or "", "produtor": r["produtor"] or ""})
+    return {"com_produtor": bool(com_produtor), "propriedades": len(qtd), "linhas": linhas}
+
+
 @app.get("/api/freq-detalhe")
 def freq_detalhe(request: Request, faixa: str = ""):
     """Propriedades da faixa clicada em 'Quantas vezes cada propriedade foi visitada', por técnico e tipo de visita."""
