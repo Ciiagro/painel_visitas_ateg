@@ -557,6 +557,42 @@ def download(request: Request):
             "tem_regiao": "regiao" in TEXTO, "versao": 4}
 
 
+@app.get("/api/propriedades-planilha")
+def propriedades_planilha(request: Request):
+    """Planilha de propriedades: localização, projeto, atividade e situação (ativa/inativa). Respeita filtros e período.
+    Uma linha por propriedade x projeto x atividade, com os dados da visita mais recente da combinação."""
+    f, de, ate = _filtros_da_requisicao(request)
+    if not de or not ate:
+        raise HTTPException(400, "Informe de e ate (AAAA-MM-DD)")
+    de, ate = _data(de, "de"), _data(ate, "ate")
+    w, p = _where(f, de=de, ate=ate)
+    limite = 100000
+    with engine.connect() as con:
+        cols = set(con.execute(text(f"SELECT * FROM {TABLE} LIMIT 0")).keys())
+    c = lambda nome, tipo="text": nome if nome in cols else f"NULL::{tipo}"   # coluna que a base ainda não tem sai vazia
+    sql = f"""SELECT DISTINCT ON (id_propriedade, projeto, atividade)
+                     id_propriedade, {c("imovel")} AS imovel, {c("produtor")} AS produtor, municipio, {c("latitude", "double precision")} AS latitude,
+                     {c("longitude", "double precision")} AS longitude, {c("area_propriedade")} AS area_propriedade, {c("area_total")} AS area_total, projeto, atividade,
+                     COALESCE(status_oficial, status_sisateg) AS situacao, {c("vinculo_dt_fim", "date")} AS vinculo_dt_fim,
+                     {c("vinculo_motivo")} AS vinculo_motivo,
+                     tecnico, supervisor, dt_visita,
+                     COUNT(*) OVER (PARTITION BY id_propriedade, projeto, atividade) AS visitas
+              FROM {TABLE} WHERE {w} AND id_propriedade IS NOT NULL
+              ORDER BY id_propriedade, projeto, atividade, dt_visita DESC, id_visita DESC
+              LIMIT {limite + 1}"""
+    with engine.connect() as con:
+        rows = _linhas(con, sql, p)
+    cortou = len(rows) > limite
+    rows = rows[:limite]
+    for r in rows:
+        st = (r.get("situacao") or "").upper()
+        r["situacao"] = "Ativa" if st.startswith("ATIV") else "Inativa" if st.startswith("INATIV") else (r.get("situacao") or "")
+        for k in ("vinculo_dt_fim", "dt_visita"):
+            v = r.get(k)
+            r[k] = v.isoformat()[:10] if hasattr(v, "isoformat") else (v or None)
+    return {"linhas": rows, "total": len(rows), "cortou": cortou, "limite": limite}
+
+
 @app.get("/api/conferencia/ativo")
 def conferencia_ativo():
     return {"ativo": CONFERENCIA}

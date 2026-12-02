@@ -48,6 +48,9 @@ WITH v AS (
          NULLIF(btrim(a.celular_produtor, E' \t\r\n'), '')         AS celular_produtor,
          NULLIF(btrim(a.telefone_produtor, E' \t\r\n'), '')        AS telefone_produtor,
          NULLIF(btrim(a.email_produtor, E' \t\r\n'), '')           AS email_produtor,
+         a.area_propriedade                                        AS area_propriedade,
+         NULLIF(btrim(a.imovel, E' \t\r\n'), '')                     AS imovel,
+         a.area_total                                              AS area_total,
          CASE WHEN replace(btrim(a.latitude_propriedade),  ',', '.') ~ '^-?[0-9]+(\.[0-9]+)?$'
               THEN -abs(replace(btrim(a.latitude_propriedade),  ',', '.')::double precision) END  AS lat0,
          CASE WHEN replace(btrim(a.longitude_propriedade), ',', '.') ~ '^-?[0-9]+(\.[0-9]+)?$'
@@ -91,7 +94,9 @@ SELECT v.id_visita, v.id_propriedade, v.dt_visita, v.mes, v.projeto, v.atividade
        CASE WHEN length(v.cpf_num) = 11
             THEN substr(v.cpf_num,1,3)||'.'||substr(v.cpf_num,4,3)||'.'||substr(v.cpf_num,7,3)||'-'||substr(v.cpf_num,10,2)
             ELSE v.cpf_num END AS cpf_produtor,
-       v.faixa_etaria, v.dt_nascimento, v.celular_produtor, v.telefone_produtor, v.email_produtor
+       v.faixa_etaria, v.dt_nascimento, v.celular_produtor, v.telefone_produtor, v.email_produtor,
+       v.area_propriedade,  -- área da propriedade (coluna nova SEMPRE no fim)
+       v.imovel, v.area_total   -- nome do imóvel e área total
 FROM v
 LEFT JOIN (SELECT DISTINCT ON (tecnico, mes) tecnico, mes, supervisor_sisateg AS supervisor_atual
            FROM v WHERE tecnico IS NOT NULL AND supervisor_sisateg IS NOT NULL

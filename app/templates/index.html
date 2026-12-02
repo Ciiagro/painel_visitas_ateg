@@ -295,6 +295,7 @@ tfoot td{background:#1d2a21;color:#fff;font-weight:700;position:sticky;bottom:0}
         <div style="margin-left:auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end">
           <input type="search" id="dnBusca" placeholder="Buscar na tabela..." style="min-width:220px;padding:7px 10px;border:1px solid var(--linha);border-radius:8px;font:inherit;font-size:14px;background:var(--suave)">
           <button class="btn sec" id="dnCsv" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.500 11 12 15.500 16.500 11M4 20h16"/></svg>Baixar CSV</button>
+          <button class="btn sec" id="dnProp" type="button" title="Propriedades com localização, projeto, atividade e se estão ativas">Baixar propriedades (Excel)</button>
           <button class="btn" id="dnXlsx" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.500 11 12 15.500 16.500 11M4 20h16"/></svg>Baixar Excel</button></div></div>
       <div class="tw" style="max-height:640px"><table id="tDown"></table></div>
       <div id="dnPag" style="display:flex;align-items:center;justify-content:center;gap:12px;margin-top:10px;font-size:13px;color:var(--mut)"></div>
@@ -946,7 +947,23 @@ async function dnXlsx(){
   }catch(e){alert('Não consegui gerar o Excel: '+e.message)}
   finally{btn.disabled=false;btn.innerHTML=antes}
 }
-$('dnBusca').oninput=()=>{dnPag=0;dnTabela()};$('dnCsv').onclick=dnCsv;$('dnXlsx').onclick=dnXlsx;
+async function dnProp(){
+  const btn=$('dnProp'),antes=btn.innerHTML;btn.disabled=true;btn.textContent='Gerando...';
+  try{
+    const d=await api('/api/propriedades-planilha?'+qs().toString());
+    if(!d.linhas.length){alert('Nenhuma propriedade no período e filtros escolhidos.');return}
+    await carregaXlsx();
+    const C=[['id_propriedade','ID propriedade'],['imovel','Imóvel (nome da propriedade)'],['produtor','Produtor'],['municipio','Município'],['latitude','Latitude'],['longitude','Longitude'],['area_propriedade','Área da propriedade'],['area_total','Área total'],['projeto','Projeto'],['atividade','Atividade'],['situacao','Situação'],['vinculo_dt_fim','Fim do vínculo'],['vinculo_motivo','Motivo da desativação'],['tecnico','Técnico'],['supervisor','Supervisor'],['dt_visita','Última visita'],['visitas','Visitas']];
+    const br2=v=>v?v.slice(8,10)+'/'+v.slice(5,7)+'/'+v.slice(0,4):'';
+    const ws=XLSX.utils.aoa_to_sheet([C.map(x=>x[1]),...d.linhas.map(r=>C.map(([k])=>(k==='vinculo_dt_fim'||k==='dt_visita')?br2(r[k]):(r[k]??'')))]);
+    ws['!cols']=[14,30,30,20,12,12,14,14,28,30,10,14,28,26,26,13,8].map(w=>({wch:w}));
+    ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:d.linhas.length,c:C.length-1}})};
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Propriedades');XLSX.writeFile(wb,`propriedades_${$('de').value}_${$('ate').value}.xlsx`);
+    if(d.cortou)alert('Foram baixadas só as primeiras '+d.limite+' linhas. Reduza o período ou use os filtros.');
+  }catch(e){alert('Não consegui gerar a planilha: '+e.message)}
+  finally{btn.disabled=false;btn.innerHTML=antes}
+}
+$('dnBusca').oninput=()=>{dnPag=0;dnTabela()};$('dnProp').onclick=dnProp;$('dnCsv').onclick=dnCsv;$('dnXlsx').onclick=dnXlsx;
 let DES=null;
 async function desempInit(){
   try{const r=await fetch('/api/desempenho');if(!r.ok||!(await r.json()).ativo)return}catch(e){return}
