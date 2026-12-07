@@ -424,12 +424,16 @@ def por_ano(request: Request):
             if v in ("sim", "nao"):
                 w.append(f"{col} IS {'TRUE' if v == 'sim' else 'FALSE'}")
         w = " AND ".join(w)
+        tem_sup = con.execute(text("SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass(:t) AND attname = 'supervisor' AND NOT attisdropped"), {"t": tabela}).scalar() == 1
+        sup = ", COUNT(DISTINCT supervisor) AS supervisores" if tem_sup else ""
         anos = _linhas(con, f"""SELECT EXTRACT(YEAR FROM dt_visita)::int AS ano, COUNT(DISTINCT id_visita) AS visitas,
             COUNT(DISTINCT id_propriedade) AS propriedades, COUNT(DISTINCT municipio) AS municipios,
+            COUNT(DISTINCT atividade) AS atividades, COUNT(DISTINCT tecnico) AS tecnicos{sup},
             MIN(dt_visita)::text AS primeira, MAX(dt_visita)::text AS ultima
             FROM {tabela} WHERE {w} GROUP BY 1 ORDER BY 1""", p)
         total = _linhas(con, f"""SELECT COUNT(DISTINCT id_visita) AS visitas, COUNT(DISTINCT id_propriedade) AS propriedades,
-            COUNT(DISTINCT municipio) AS municipios, MIN(dt_visita)::text AS primeira, MAX(dt_visita)::text AS ultima
+            COUNT(DISTINCT municipio) AS municipios, COUNT(DISTINCT atividade) AS atividades, COUNT(DISTINCT tecnico) AS tecnicos{sup},
+            MIN(dt_visita)::text AS primeira, MAX(dt_visita)::text AS ultima
             FROM {tabela} WHERE {w}""", p)[0]
         # Orientações são da VISITA (a tabela repete linhas por visita): 1 linha por id_visita, somando por ano.
         tem_ori = con.execute(text("SELECT count(*) FROM pg_attribute WHERE attrelid = to_regclass(:t) AND attname IN ('ori_total','ori_concluida') AND NOT attisdropped"), {"t": tabela}).scalar() == 2
@@ -443,7 +447,7 @@ def por_ano(request: Request):
             total["ori_total"] = sum(a_["ori_total"] for a_ in anos)
             total["ori_concluida"] = sum(a_["ori_concluida"] for a_ in anos)
     ignorados = [k for k in ("regiao", "sindicato", "supervisor", "ativa", "situacao") if f.get(k)]
-    return {"anos": anos, "total": total, "completo": completo, "ignorados": ignorados, "tem_orientacoes": tem_ori}
+    return {"anos": anos, "total": total, "completo": completo, "ignorados": ignorados, "tem_orientacoes": tem_ori, "tem_supervisores": tem_sup}
 
 
 templates.env.filters["milhar"] = lambda v: "–" if not v else f"{int(v):,}".replace(",", ".")
